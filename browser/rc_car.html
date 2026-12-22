@@ -20,7 +20,9 @@
   #msg { color: #a3abb8; min-height: 44px; font-size: 14px; }
   .pads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 20px; }
   .pads button { aspect-ratio: 1.25; font-size: 24px; touch-action: none; user-select: none; }
-  .pads .held { background: #4fc3f7; color: #04131b; }
+  #tests { margin-bottom: 20px; } #tests button { flex: 1; touch-action: none; user-select: none; }
+  #testHint { font-size: 14px; color: #a3abb8; margin: 0 0 8px; }
+  .held { background: #4fc3f7; color: #04131b; }
   input { width: 100%; accent-color: #4fc3f7; }
   .tabs { display: flex; gap: 6px; margin: 6px 0 14px; }
   .tabs button { flex: 1; } .tabs .active { background: #4fc3f7; color: #04131b; font-weight: 600; }
@@ -54,13 +56,16 @@
     <span></span><button data-cmd="F" aria-label="Forward">&#9650;</button><span></span>
     <button data-cmd="L" aria-label="Left">&#9664;</button><button data-cmd="S">Stop</button><button data-cmd="R" aria-label="Right">&#9654;</button>
     <span></span><button data-cmd="B" aria-label="Backward">&#9660;</button><span></span>
-  </div></section>
+  </div>
+  <p id="testHint">Wheel test (needs the new car_controller.ino): hold to run one side.</p>
+  <div class="row" id="tests"><button data-cmd="X">Left wheels</button><button data-cmd="Y">Right wheels</button></div>
+  </section>
   <label class="row" for="speed"><span>Speed</span><b id="speedVal">200</b></label>
   <input type="range" id="speed" min="0" max="255" value="200">
   <div class="row" style="margin-top:16px"><label for="proto">Car code</label>
     <select id="proto">
       <option value="phone">1. Phone app style (F B L R S)</option>
-      <option value="claude">2. car_controller.ino</option>
+      <option value="claude">2. car_controller.ino (exact speed)</option>
       <option value="lower">3. Small letters (f b l r s)</option>
       <option value="custom">4. My own letters</option>
     </select></div>
@@ -148,7 +153,7 @@ $("proto").onchange = () => { release(); store.set("proto", $("proto").value); s
 
 function encode(cmd, withSpeed) {
   const kind = $("proto").value, v = +$("speed").value;
-  const letter = (LETTERS[kind] || custom)["FBLRS".indexOf(cmd)];
+  const letter = (LETTERS[kind] || custom)["FBLRS".indexOf(cmd)] || cmd;   // X and Y go out as they are
   // Phone-app sketches read one character at a time: 0-9 = speed, q = full.
   // "V200" would make them read 2, 0, 0 and end up at zero.
   const speed = !withSpeed ? "" : kind === "claude" ? `V${v}\n`
@@ -156,7 +161,7 @@ function encode(cmd, withSpeed) {
   return speed + letter;
 }
 
-const NAMES = { F: "Forward", B: "Backward", L: "Left", R: "Right", S: "Stop" };
+const NAMES = { F: "Forward", B: "Backward", L: "Left", R: "Right", S: "Stop", X: "Left wheels", Y: "Right wheels" };
 // Only the active mode can drive
 function drive(cmd, from) {
   if (from !== mode) return;

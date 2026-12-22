@@ -93,7 +93,9 @@ Extract the zip, then double-click `start_windows.bat`. It installs Python 3.11 
 
 ## Wheels not turning
 
-Upload `arduino/motor_test/motor_test.ino`, unplug USB and run on battery. It tests the left side, the right side, then both, with no Bluetooth involved. On a 4-wheel car, both left motors share OUT1/OUT2 and both right motors share OUT3/OUT4.
+With the current `car_controller.ino` on the Arduino, hold Left wheels or Right wheels at the bottom of the Remote tab in the browser version to run one side at a time.
+
+To test without Bluetooth: Upload `arduino/motor_test/motor_test.ino`, unplug USB and run on battery. It tests the left side, the right side, then both, with no Bluetooth involved. On a 4-wheel car, both left motors share OUT1/OUT2 and both right motors share OUT3/OUT4.
 
 ## 4. Pair the HC-05
 
@@ -156,7 +158,7 @@ Phone: open the Phone address that `python app.py` prints, for example `http://1
 
 ## Protocol
 
-Single ASCII characters: `F` `B` `L` `R` `S`. Speed is `V` followed by 0-255 and a newline, for example `V180\n`. The baud rate is 9600, set in `config.py` (`SERIAL_BAUD`) and in the sketch (`BT_BAUD`).
+Single ASCII characters: `F` `B` `L` `R` `S`. Speed is `V` followed by 0-255 and a newline, for example `V180\n`. The sketch also accepts small letters, phone-app speed steps (`0`-`9`, `q` for full), and `X` / `Y` to run only the left or right side. The baud rate is 9600, set in `config.py` (`SERIAL_BAUD`) and in the sketch (`BT_BAUD`).
 
 ## Troubleshooting
 

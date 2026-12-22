@@ -1,121 +1,115 @@
 /*
   RC car controller: Arduino Uno + L298N + HC-05
+  Drives all wheels: every move command powers the left AND right side.
 
-  Commands (from Bluetooth, or USB Serial Monitor for testing):
-    F = forward   B = backward   L = spin left   R = spin right   S = stop
-    V<0-255> followed by newline = set speed, e.g. "V180\n"
+  WIRING (must match, or a side won't turn)
+    LEFT wheels    L298N ENA -> D5    IN1 -> D7    IN2 -> D8     motors on OUT1 + OUT2
+    RIGHT wheels   L298N ENB -> D6    IN3 -> D9    IN4 -> D10    motors on OUT3 + OUT4
+    4-wheel car: both left motors share OUT1/OUT2, both right motors share OUT3/OUT4.
+    HC-05 TXD -> D2,  HC-05 RXD <- D3 through a divider (1k from D3, 2k to GND)
+    Battery +  -> L298N 12V,  L298N 5V -> Arduino 5V,  all GNDs joined.
 
-  Safety: if no byte arrives for CMD_TIMEOUT_MS, the motors stop.
-  The laptop app re-sends the current command every 150 ms to keep it alive,
-  so if Bluetooth drops, the car stops by itself within half a second.
+  COMMANDS (capital or small letters)
+    F B L R S          forward, backward, spin left, spin right, stop
+    X  Y               test: left wheels only, right wheels only
+    0-9, q             speed in steps, q = full (phone app style)
+    V<0-255> + newline exact speed, e.g. "V180\n"
 
-  Wiring:
-    L298N ENA -> D5   IN1 -> D7   IN2 -> D8    (left motor)
-    L298N ENB -> D6   IN3 -> D9   IN4 -> D10   (right motor)
-    HC-05 TXD -> D2
-    HC-05 RXD <- D3 through a divider (1k from D3, 2k to GND): HC-05 RX is 3.3 V
-    Remove the ENA/ENB jumpers on the L298N. Common GND for everything.
+  SAFETY: with no command for CMD_TIMEOUT_MS the motors stop.
 */
-
 #include <SoftwareSerial.h>
 
-// ---------------- pins (change here if you wire differently)
-const uint8_t BT_RX = 2;   // Arduino receives on this pin (HC-05 TXD)
-const uint8_t BT_TX = 3;   // Arduino sends on this pin (HC-05 RXD, via divider)
+// ---------------- pins: change these if your wires go somewhere else
+const uint8_t BT_RX = 2, BT_TX = 3;
+const uint8_t ENA = 5, IN1 = 7, IN2 = 8;     // left  (ENA must be a PWM pin)
+const uint8_t ENB = 6, IN3 = 9, IN4 = 10;    // right (ENB must be a PWM pin)
 
-const uint8_t ENA = 5;     // PWM, left motor speed
-const uint8_t IN1 = 7;
-const uint8_t IN2 = 8;
-const uint8_t ENB = 6;     // PWM, right motor speed
-const uint8_t IN3 = 9;
-const uint8_t IN4 = 10;
+// If a side turns backwards, change its false to true (or swap its motor wires)
+const bool FLIP_LEFT = false;
+const bool FLIP_RIGHT = false;
 
 // ---------------- settings
-const long BT_BAUD = 9600;               // HC-05 default
 const unsigned long CMD_TIMEOUT_MS = 500;
-const uint8_t DEFAULT_SPEED = 180;
-const bool DEBUG = true;                 // print received commands to USB Serial
+const unsigned long KICK_MS = 150;           // full power at the start of a move, so no wheel sticks
 
 SoftwareSerial bt(BT_RX, BT_TX);
 
-uint8_t speed = DEFAULT_SPEED;
+int motorSpeed = 200;
 char current = 'S';
-unsigned long lastRx = 0;
-
-// Speed parsing state for "V<digits>\n"
-bool readingSpeed = false;
+unsigned long lastCmd = 0;
+unsigned long kickStart = 0;
+bool kicking = false;
+bool readingSpeed = false;                   // in the middle of "V180"
 int speedBuf = 0;
 
-// ---------------- motor helpers
 // dir: 1 = forward, -1 = backward, 0 = stop
-void setMotor(uint8_t en, uint8_t inA, uint8_t inB, int dir) {
-  digitalWrite(inA, dir > 0 ? HIGH : LOW);
-  digitalWrite(inB, dir < 0 ? HIGH : LOW);
-  analogWrite(en, dir == 0 ? 0 : speed);
+void setSide(uint8_t en, uint8_t a, uint8_t b, int dir, bool flip) {
+  if (flip) dir = -dir;
+  digitalWrite(a, dir > 0 ? HIGH : LOW);
+  digitalWrite(b, dir < 0 ? HIGH : LOW);
+  int power = (kicking && motorSpeed > 0) ? 255 : motorSpeed;
+  analogWrite(en, dir == 0 ? 0 : power);
+}
+
+void applyMotors() {
+  int left = 0, right = 0;
+  switch (current) {
+    case 'F': left =  1; right =  1; break;
+    case 'B': left = -1; right = -1; break;
+    case 'L': left = -1; right =  1; break;
+    case 'R': left =  1; right = -1; break;
+    case 'X': left =  1; break;
+    case 'Y': right = 1; break;
+  }
+  setSide(ENA, IN1, IN2, left, FLIP_LEFT);
+  setSide(ENB, IN3, IN4, right, FLIP_RIGHT);
 }
 
 void drive(char cmd) {
-  switch (cmd) {
-    case 'F': setMotor(ENA, IN1, IN2,  1); setMotor(ENB, IN3, IN4,  1); break;
-    case 'B': setMotor(ENA, IN1, IN2, -1); setMotor(ENB, IN3, IN4, -1); break;
-    case 'L': setMotor(ENA, IN1, IN2, -1); setMotor(ENB, IN3, IN4,  1); break;  // spin left
-    case 'R': setMotor(ENA, IN1, IN2,  1); setMotor(ENB, IN3, IN4, -1); break;  // spin right
-    default:  setMotor(ENA, IN1, IN2,  0); setMotor(ENB, IN3, IN4,  0); cmd = 'S'; break;
-  }
-  if (DEBUG && cmd != current) {
-    Serial.print(F("cmd ")); Serial.println(cmd);
-  }
+  lastCmd = millis();
+  if (cmd == current) return;                // same command repeated: nothing to change
   current = cmd;
+  kicking = cmd != 'S';
+  kickStart = millis();
+  applyMotors();
+  Serial.print(F("cmd ")); Serial.println(cmd);
 }
 
-// ---------------- command parser (one byte at a time)
+void setSpeed(int value) {
+  motorSpeed = constrain(value, 0, 255);
+  applyMotors();
+  Serial.print(F("speed ")); Serial.println(motorSpeed);
+}
+
 void handleByte(char c) {
-  lastRx = millis();
-
+  bool digit = c >= '0' && c <= '9';
   if (readingSpeed) {
-    if (c >= '0' && c <= '9') {
-      speedBuf = speedBuf * 10 + (c - '0');
-      if (speedBuf > 255) speedBuf = 255;
-      return;
-    }
-    // Any non-digit ends the number
-    readingSpeed = false;
-    speed = speedBuf;
-    drive(current);                      // apply new speed right away
-    if (DEBUG) { Serial.print(F("speed ")); Serial.println(speed); }
-    if (c == '\n' || c == '\r') return;
+    if (digit) { speedBuf = min(speedBuf * 10 + (c - '0'), 255); return; }
+    readingSpeed = false;                    // anything else ends the number
+    setSpeed(speedBuf);
   }
+  if (digit) { setSpeed((c - '0') * 255 / 10); return; }
 
+  if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
   switch (c) {
-    case 'F': case 'B': case 'L': case 'R': case 'S':
-      drive(c);
-      break;
-    case 'V':
-      readingSpeed = true;
-      speedBuf = 0;
-      break;
-    default:
-      break;                             // ignore anything else (spaces, newlines)
+    case 'F': case 'B': case 'L': case 'R': case 'S': case 'X': case 'Y': drive(c); break;
+    case 'Q': setSpeed(255); break;
+    case 'V': readingSpeed = true; speedBuf = 0; break;
   }
 }
 
 void setup() {
-  pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
-  pinMode(ENB, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
-  drive('S');
-
-  Serial.begin(9600);                    // USB, for debugging and Serial Monitor tests
-  bt.begin(BT_BAUD);
+  const uint8_t pins[] = {ENA, IN1, IN2, ENB, IN3, IN4};
+  for (uint8_t p : pins) { digitalWrite(p, LOW); pinMode(p, OUTPUT); }
+  Serial.begin(9600);
+  bt.begin(9600);
   Serial.println(F("RC car ready"));
 }
 
 void loop() {
   while (bt.available()) handleByte(bt.read());
-  while (Serial.available()) handleByte(Serial.read());   // test without Bluetooth
+  while (Serial.available()) handleByte(Serial.read());   // same commands over USB
 
-  // Watchdog: link went quiet while moving -> stop
-  if (current != 'S' && millis() - lastRx > CMD_TIMEOUT_MS) {
-    drive('S');
-    if (DEBUG) Serial.println(F("timeout: stopped"));
-  }
+  if (kicking && millis() - kickStart >= KICK_MS) { kicking = false; applyMotors(); }
+  if (current != 'S' && millis() - lastCmd > CMD_TIMEOUT_MS) drive('S');
 }
