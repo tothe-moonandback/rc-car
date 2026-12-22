@@ -91,7 +91,7 @@ Extract the zip, then double-click `start_windows.bat`. It installs Python 3.11 
 
 ## No-install version
 
-`browser/rc_car.html` has the same three modes (Remote, Camera, Voice) in one page. Open it in Chrome or Edge on a computer, click Connect and pick the HC-05 port. Use it when a computer blocks the Python app. Camera and Voice need internet. If the port connects but the car does not move, change "Car code" to match the sketch on the Arduino. Close the Python app first, since only one program can use the port.
+`browser/rc_car.html` has the same three modes (Remote, Camera, Voice) in one page. Open it in Chrome or Edge on a computer, click Connect and pick the HC-05 port. It also has a donut (full-power spin): a button in Remote, the 🤘 gesture in Camera, and "donut" in Voice. Two fingers (✌️) or thumbs up mean backward. Use it when a computer blocks the Python app. Camera and Voice need internet. If the port connects but the car does not move, change "Car code" to match the sketch on the Arduino. Close the Python app first, since only one program can use the port.
 
 ## Wheels not turning
 

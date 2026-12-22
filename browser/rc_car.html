@@ -21,6 +21,7 @@
   #msg { color: #a3abb8; min-height: 44px; font-size: 14px; }
   .pads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 20px; }
   .pads button { aspect-ratio: 1.25; font-size: 24px; touch-action: none; user-select: none; }
+  #donut { width: 100%; font-size: 20px; font-weight: 700; padding: 16px; margin-bottom: 20px; touch-action: none; user-select: none; }
   #tests { margin-bottom: 20px; } #tests button { flex: 1; touch-action: none; user-select: none; }
   #testHint { font-size: 14px; color: #a3abb8; margin: 0 0 8px; }
   .held { background: #4fc3f7; color: #04131b; }
@@ -47,17 +48,18 @@
   <p class="row"><span>Command</span><b id="cmd">Stop</b></p>
   <section id="camera" hidden>
     <canvas id="view" width="640" height="480"></canvas>
-    <div class="info"><b id="camStatus">Off</b><br>Open palm = forward. Fist = stop. Thumbs up = backward. Point left or right = turn. No hand = stop.</div>
+    <div class="info"><b id="camStatus">Off</b><br>&#9995; Open palm = forward<br>&#9996;&#65039; Two fingers = backward (&#128077; works too)<br>&#128072; &#128073; Point = turn<br>&#129304; Index and little finger = donut<br>&#9994; Fist or no hand = stop</div>
   </section>
   <section id="voice" hidden>
     <div class="info"><div class="row"><b id="voiceStatus">Off</b><button id="mute">Mute</button></div>
-      <div id="heard"></div>Say: forward, backward, left, right, stop, faster, slower. The car keeps going until you say stop.</div>
+      <div id="heard"></div>Say: forward, backward, left, right, donut, stop, faster, slower. The car keeps going until you say stop. A donut ends by itself after 5 seconds.</div>
   </section>
   <section id="remote"><div class="pads">
     <span></span><button data-cmd="F" aria-label="Forward">&#9650;</button><span></span>
     <button data-cmd="L" aria-label="Left">&#9664;</button><button data-cmd="S">Stop</button><button data-cmd="R" aria-label="Right">&#9654;</button>
     <span></span><button data-cmd="B" aria-label="Backward">&#9660;</button><span></span>
   </div>
+  <button id="donut" data-cmd="D">&#127849; Donut</button>
   <p id="testHint">Wheel test (needs the new car_controller.ino): hold to run one side.</p>
   <div class="row" id="tests"><button data-cmd="X">Left wheels</button><button data-cmd="Y">Right wheels</button></div>
   </section>
@@ -79,7 +81,7 @@
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
 let port = null, writer = null, busy = false;
-let mode = "remote", lastFrame = 0;
+let mode = "remote", lastFrame = 0, donutTimer = 0;
 let current = "S", stopped = false, speedDirty = false;
 
 function status(text, on) { $("status").textContent = text; $("status").className = on ? "on" : ""; }
@@ -153,7 +155,9 @@ $("proto").onchange = () => { release(); store.set("proto", $("proto").value); s
   $("custom").hidden = $("proto").value !== "custom"; $("proto").blur(); };
 
 function encode(cmd, withSpeed) {
-  const kind = $("proto").value, v = +$("speed").value;
+  // A donut is a spin on the spot at full power, whatever the slider says
+  const donut = cmd === "D", kind = $("proto").value, v = donut ? 255 : +$("speed").value;
+  if (donut) cmd = "R";
   const letter = (LETTERS[kind] || custom)["FBLRS".indexOf(cmd)] || cmd;   // X and Y go out as they are
   // Phone-app sketches read one character at a time: 0-9 = speed, q = full.
   // "V200" would make them read 2, 0, 0 and end up at zero.
@@ -162,12 +166,15 @@ function encode(cmd, withSpeed) {
   return speed + letter;
 }
 
-const NAMES = { F: "Forward", B: "Backward", L: "Left", R: "Right", S: "Stop", X: "Left wheels", Y: "Right wheels" };
+const NAMES = { F: "Forward", B: "Backward", L: "Left", R: "Right", S: "Stop", X: "Left wheels", Y: "Right wheels", D: "Donut" };
 // Only the active mode can drive
 function drive(cmd, from) {
   if (from !== mode) return;
   const next = stopped ? "S" : cmd;
   if (next === current) return;
+  if (next === "D" || current === "D") speedDirty = true;   // full power in, slider speed back out
+  clearTimeout(donutTimer);
+  if (next === "D" && from === "voice") donutTimer = setTimeout(() => drive("S", "voice"), 5000);  // motors can drown out "stop"
   current = next;
   $("cmd").textContent = NAMES[current];
   document.querySelectorAll("[data-cmd]").forEach((b) => b.classList.toggle("held", current !== "S" && b.dataset.cmd === current));
@@ -193,7 +200,7 @@ document.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => setMod
 // ---------------------------------------------------------------- camera
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
 const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task";
-const GESTURES = { open_palm: "F", fist: "S", thumbs_up: "B", point_left: "L", point_right: "R" };  // anything else = stop
+const GESTURES = { open_palm: "F", fist: "S", thumbs_up: "B", two_fingers: "B", rock: "D", point_left: "L", point_right: "R" };  // anything else = stop
 let hands = null, camStream = null, camRun = 0;
 const video = document.createElement("video");
 video.muted = true; video.playsInline = true;
@@ -209,6 +216,8 @@ function classify(p) {                              // same rules as controllers
     if (thumbOut && p[4].y < p[5].y - 0.3 * palm) return "thumbs_up";
     return !thumbOut || p[4].y > p[5].y ? "fist" : "unknown";
   }
+  if (n === 2 && up[0] && up[1]) return "two_fingers";
+  if (n === 2 && up[0] && up[3]) return "rock";
   if (n === 1 && up[0]) {
     const dx = p[8].x - p[5].x, dy = p[8].y - p[5].y;
     if (Math.abs(dx) > Math.abs(dy) * 1.2) return dx < 0 ? "point_left" : "point_right";
@@ -264,7 +273,7 @@ function stopCamera() {
 }
 
 // ---------------------------------------------------------------- voice (browser speech recognition, needs internet)
-const WORDS = { forward: "F", backward: "B", backwards: "B", back: "B", left: "L", right: "R", stop: "S", faster: "+", slower: "-" };
+const WORDS = { forward: "F", backward: "B", backwards: "B", back: "B", left: "L", right: "R", stop: "S", faster: "+", slower: "-", donut: "D" };
 let rec = null, mic = null, voiceRun = 0, muted = false;
 
 async function startVoice() {
@@ -285,7 +294,8 @@ async function startVoice() {
   r.onresult = (e) => {
     if (run !== voiceRun) return;
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const text = e.results[i][0].transcript.toLowerCase();
+      const text = e.results[i][0].transcript.toLowerCase()
+        .replace(/\b(do(ugh)? ?nuts?|do not|don't not)\b/g, "donut");   // common ways it gets written
       const cmds = (text.match(/[a-z]+/g) || []).filter((x) => WORDS[x]);
       $("heard").textContent = text;
       // Act on words as they appear, once each, without waiting for the sentence to end
