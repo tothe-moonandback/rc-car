@@ -3,10 +3,10 @@
   Drives all wheels: every move command powers the left AND right side.
 
   WIRING (must match, or a side won't turn)
-    LEFT wheels    L298N ENA -> D5    IN1 -> D7    IN2 -> D8     motors on OUT1 + OUT2
-    RIGHT wheels   L298N ENB -> D6    IN3 -> D9    IN4 -> D10    motors on OUT3 + OUT4
+    LEFT wheels    L298N ENA -> D9    IN1 -> D8    IN2 -> D7     motors on OUT1 + OUT2
+    RIGHT wheels   L298N ENB -> D3    IN3 -> D5    IN4 -> D4     motors on OUT3 + OUT4
     4-wheel car: both left motors share OUT1/OUT2, both right motors share OUT3/OUT4.
-    HC-05 TXD -> D2,  HC-05 RXD <- D3 through a divider (1k from D3, 2k to GND)
+    HC-05 TXD -> D10. RXD on D11 is not used: the car only listens.
     Battery +  -> L298N 12V,  L298N 5V -> Arduino 5V,  all GNDs joined.
 
   COMMANDS (capital or small letters)
@@ -20,9 +20,9 @@
 #include <SoftwareSerial.h>
 
 // ---------------- pins: change these if your wires go somewhere else
-const uint8_t BT_RX = 2, BT_TX = 3;
-const uint8_t ENA = 5, IN1 = 7, IN2 = 8;     // left  (ENA must be a PWM pin)
-const uint8_t ENB = 6, IN3 = 9, IN4 = 10;    // right (ENB must be a PWM pin)
+const uint8_t BT_RX = 10, BT_TX = 11;
+const uint8_t ENA = 9, IN1 = 8, IN2 = 7;     // left  (ENA must be a PWM pin)
+const uint8_t ENB = 3, IN3 = 5, IN4 = 4;     // right (ENB must be a PWM pin)
 
 // If a side turns backwards, change its false to true (or swap its motor wires)
 const bool FLIP_LEFT = false;
@@ -103,6 +103,7 @@ void setup() {
   for (uint8_t p : pins) { digitalWrite(p, LOW); pinMode(p, OUTPUT); }
   Serial.begin(9600);
   bt.begin(9600);
+  pinMode(BT_TX, INPUT);                     // never send: keeps 5V off the HC-05's 3.3V RXD pin
   Serial.println(F("RC car ready"));
 }
 

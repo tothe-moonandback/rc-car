@@ -7,8 +7,8 @@
   Blinks are on the Uno's built-in "L" LED. Same pins as car_controller.ino.
   When you're done, upload car_controller.ino again.
 */
-const uint8_t ENA = 5, IN1 = 7, IN2 = 8;    // left
-const uint8_t ENB = 6, IN3 = 9, IN4 = 10;   // right
+const uint8_t ENA = 9, IN1 = 8, IN2 = 7;    // left
+const uint8_t ENB = 3, IN3 = 5, IN4 = 4;    // right
 
 void sides(bool left, bool right) {
   digitalWrite(IN1, left);  digitalWrite(IN2, LOW); digitalWrite(ENA, left);

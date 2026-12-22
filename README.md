@@ -20,17 +20,17 @@ rc-car/
 
 | Arduino | Goes to |
 |---|---|
-| D5 (PWM) | L298N ENA (left motor speed) |
-| D7, D8 | L298N IN1, IN2 |
-| D6 (PWM) | L298N ENB (right motor speed) |
-| D9, D10 | L298N IN3, IN4 |
-| D2 | HC-05 TXD |
-| D3 | HC-05 RXD, through a divider: 1kΩ from D3 to RXD, 2kΩ from RXD to GND |
+| D9 (PWM) | L298N ENA (left side speed) |
+| D8, D7 | L298N IN1, IN2 |
+| D3 (PWM) | L298N ENB (right side speed) |
+| D5, D4 | L298N IN3, IN4 |
+| D10 | HC-05 TXD |
+| D11 | HC-05 RXD (not used by the sketch, can stay connected) |
 | 5V, GND | HC-05 VCC, GND |
 
 - Pull the ENA/ENB jumper caps off the L298N, otherwise the speed slider does nothing.
 - All grounds must be connected: battery, L298N, Arduino, HC-05.
-- The HC-05 RX pin is 3.3V. Skip the divider and it may work for a while, then die.
+- The HC-05 RXD pin is 3.3V. The sketch never drives it, so no voltage divider is needed. Add one (1kΩ and 2kΩ) if you change the sketch to send data back.
 - Power: the L298N eats about 2V. Two 18650 cells (7.4V) work well. A 9V battery or 4xAA will feel slow and brown out the Arduino.
 - If the car drives backward on F, or turns the wrong way, swap that motor's two wires on the L298N.
 
@@ -39,7 +39,7 @@ rc-car/
 The easy way, for an Uno: open `browser/upload.html` in Chrome or Edge, connect the Uno by USB and click the button. It writes a ready-compiled copy of `car_controller.ino`, so after changing the sketch use Arduino IDE instead:
 
 1. Open `arduino/car_controller/car_controller.ino` in Arduino IDE.
-2. Board: Arduino Uno. Pick the USB port and upload. The HC-05 sits on D2/D3, not D0/D1, so you can leave it plugged in while uploading.
+2. Board: Arduino Uno. Pick the USB port and upload. The HC-05 sits on D10/D11, not D0/D1, so you can leave it plugged in while uploading.
 3. Optional quick test: open Serial Monitor at 9600 and type `F`. The wheels spin for half a second, then stop. That's the safety watchdog, not a bug: the car needs a command at least every 500 ms or it stops.
 
 ## 3. Python setup (macOS)
