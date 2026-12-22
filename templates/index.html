@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>RC Car Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">RC<span>car</span></div>
+
+  <div class="bt">
+    <span id="btBadge" class="badge">...</span>
+    <select id="portSelect" title="Serial port"></select>
+    <button id="refreshPorts" class="btn ghost" title="Refresh ports">&#x21bb;</button>
+    <button id="connectBtn" class="btn">Connect</button>
+    <button id="reconnectBtn" class="btn ghost">Reconnect</button>
+    <button id="disconnectBtn" class="btn ghost">Disconnect</button>
+    <label class="switch" title="Simulation mode: no car needed">
+      <input type="checkbox" id="mockToggle"><span>Simulation</span>
+    </label>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel">
+    <nav class="tabs">
+      <button class="tab" data-mode="remote">Remote</button>
+      <button class="tab" data-mode="camera">Camera</button>
+      <button class="tab" data-mode="voice">Voice</button>
+    </nav>
+
+    <!-- REMOTE -->
+    <div class="mode-view" id="view-remote">
+      <div class="dpad">
+        <button class="pad up" data-cmd="F">&#9650;<small>W</small></button>
+        <button class="pad left" data-cmd="L">&#9664;<small>A</small></button>
+        <button class="pad stop" data-cmd="S">STOP</button>
+        <button class="pad right" data-cmd="R">&#9654;<small>D</small></button>
+        <button class="pad down" data-cmd="B">&#9660;<small>S</small></button>
+      </div>
+      <p class="hint">Hold to drive, release to stop. WASD or arrow keys. <kbd>Space</kbd> = emergency stop.</p>
+    </div>
+
+    <!-- CAMERA -->
+    <div class="mode-view" id="view-camera">
+      <div class="feed"><img id="feed" alt="Webcam feed"></div>
+      <div class="row">
+        <div class="stat"><label>Status</label><b id="camStatus">off</b></div>
+        <div class="stat"><label>Gesture</label><b id="camGesture">-</b></div>
+        <div class="stat"><label>FPS</label><b id="camFps">0</b></div>
+      </div>
+      <div class="legend" id="gestureLegend"></div>
+    </div>
+
+    <!-- VOICE -->
+    <div class="mode-view" id="view-voice">
+      <div class="voice-head">
+        <div class="mic"><span id="micDot" class="dot"></span><b id="voiceStatus">off</b></div>
+        <button id="muteBtn" class="btn">Mute</button>
+      </div>
+      <div class="legend" id="voiceLegend"></div>
+      <h3>Heard</h3>
+      <ul id="heardList" class="log small"></ul>
+    </div>
+  </section>
+
+  <aside class="side">
+    <button id="estopBtn" class="estop">EMERGENCY STOP</button>
+    <button id="resumeBtn" class="btn resume" hidden>Release E-stop</button>
+
+    <div class="row">
+      <div class="stat big"><label>Command</label><b id="cmdName">Stop</b></div>
+      <div class="stat big"><label>Mode</label><b id="modeName">remote</b></div>
+    </div>
+
+    <div class="speed">
+      <label>Speed <b id="speedVal">0</b></label>
+      <input type="range" id="speedSlider" min="0" max="255" step="1">
+    </div>
+
+    <div class="txline">Last sent: <code id="lastTx">-</code></div>
+
+    <h3>Log</h3>
+    <ul id="log" class="log"></ul>
+  </aside>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

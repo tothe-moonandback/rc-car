@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<!-- RC car dashboard (remote, camera, voice) with nothing to install. Open in Edge or Chrome on a computer.
+     Talks to the HC-05 (or the Uno over USB) with the browser's Web Serial API.
+     Same commands as the Python app: F B L R S and V<0-255> + newline. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC car dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e1013; color: #e6e8eb; font-family: "Segoe UI", -apple-system, sans-serif; }
+  main { max-width: 460px; margin: 0 auto; padding: 20px; }
+  .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  button { font: inherit; color: inherit; background: #1f232a; border: 1px solid #2a2f38; border-radius: 12px; padding: 10px 16px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  #connect { background: #4fc3f7; color: #04131b; font-weight: 600; }
+  #status { font-weight: 700; color: #f43f5e; }
+  #status.on { color: #34d399; }
+  #msg { color: #a3abb8; min-height: 44px; font-size: 14px; }
+  .pads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 20px; }
+  .pads button { aspect-ratio: 1.25; font-size: 24px; touch-action: none; user-select: none; }
+  .pads .held { background: #4fc3f7; color: #04131b; }
+  input { width: 100%; accent-color: #4fc3f7; }
+  .tabs { display: flex; gap: 6px; margin: 6px 0 14px; }
+  .tabs button { flex: 1; } .tabs .active { background: #4fc3f7; color: #04131b; font-weight: 600; }
+  canvas { width: 100%; border-radius: 12px; background: #000; display: block; }
+  .info { background: #171a1f; border-radius: 12px; padding: 12px; margin: 10px 0 20px; line-height: 1.6; }
+  #heard { font-size: 22px; font-weight: 600; min-height: 34px; }
+  select, #custom input { font: inherit; color: inherit; background: #1f232a; border: 1px solid #2a2f38; border-radius: 8px; padding: 8px; }
+  #custom { margin-top: 10px; font-size: 13px; } #custom input { text-align: center; margin-top: 4px; }
+  #estop { width: 100%; padding: 20px; margin-top: 20px; background: #d92648; color: #fff; border: 0; font-size: 20px; font-weight: 800; }
+  #resume { width: 100%; margin-top: 10px; background: #fbbf24; color: #201600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row"><span id="status">Disconnected</span>
+    <span><button id="connect">Connect</button> <button id="disconnect" disabled>Disconnect</button></span></div>
+  <p id="msg">Pair the HC-05 in Windows first, then click Connect and pick its port.</p>
+  <div class="tabs">
+    <button data-mode="remote" class="active">Remote</button><button data-mode="camera">Camera</button><button data-mode="voice">Voice</button>
+  </div>
+  <p class="row"><span>Command</span><b id="cmd">Stop</b></p>
+  <section id="camera" hidden>
+    <canvas id="view" width="640" height="480"></canvas>
+    <div class="info"><b id="camStatus">Off</b><br>Open palm = forward. Fist = stop. Thumbs up = backward. Point left or right = turn. No hand = stop.</div>
+  </section>
+  <section id="voice" hidden>
+    <div class="info"><div class="row"><b id="voiceStatus">Off</b><button id="mute">Mute</button></div>
+      <div id="heard"></div>Say: forward, backward, left, right, stop, faster, slower. The car keeps going until you say stop.</div>
+  </section>
+  <section id="remote"><div class="pads">
+    <span></span><button data-cmd="F" aria-label="Forward">&#9650;</button><span></span>
+    <button data-cmd="L" aria-label="Left">&#9664;</button><button data-cmd="S">Stop</button><button data-cmd="R" aria-label="Right">&#9654;</button>
+    <span></span><button data-cmd="B" aria-label="Backward">&#9660;</button><span></span>
+  </div></section>
+  <label class="row" for="speed"><span>Speed</span><b id="speedVal">200</b></label>
+  <input type="range" id="speed" min="0" max="255" value="200">
+  <div class="row" style="margin-top:16px"><label for="proto">Car code</label>
+    <select id="proto">
+      <option value="phone">1. Phone app style (F B L R S)</option>
+      <option value="claude">2. car_controller.ino</option>
+      <option value="lower">3. Small letters (f b l r s)</option>
+      <option value="custom">4. My own letters</option>
+    </select></div>
+  <div id="custom" class="row" hidden></div>
+  <button id="estop">EMERGENCY STOP (Space)</button>
+  <button id="resume" hidden>Release emergency stop</button>
+  <p id="hint">Remote: hold a button, WASD or the arrow keys to drive. Let go to stop.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder();
+let port = null, writer = null, busy = false;
+let mode = "remote", lastFrame = 0;
+let current = "S", stopped = false, speedDirty = false;
+
+function status(text, on) { $("status").textContent = text; $("status").className = on ? "on" : ""; }
+
+async function connect() {
+  if (!("serial" in navigator)) { $("msg").textContent = "This browser can't do it. Use Edge or Chrome on a computer."; return; }
+  let p;
+  try { p = await navigator.serial.requestPort(); } catch { return; }   // picker closed
+  $("connect").disabled = true;
+  status("Connecting...", false);
+  try {
+    await p.open({ baudRate: 9600 });
+    port = p; writer = p.writable.getWriter(); busy = false;
+    current = "S"; speedDirty = true;                                   // sync speed, start stopped
+    status("Connected", true);
+    $("msg").textContent = "Port is open. Lift the wheels and try a direction.";
+    $("disconnect").disabled = false;
+    tick();
+  } catch (e) {
+    status("Disconnected", false);
+    $("msg").textContent = "Couldn't open that port: " + e.message + " Try the other COM port, and close Serial Monitor.";
+    $("connect").disabled = false;
+  }
+}
+
+async function drop(text) {
+  if (!port) return;
+  const p = port, w = writer;
+  port = writer = null;
+  release();
+  status("Disconnected", false);
+  $("msg").textContent = text;
+  $("connect").disabled = false; $("disconnect").disabled = true;
+  try { await Promise.race([w.abort(), new Promise((r) => setTimeout(r, 500))]); w.releaseLock(); await p.close(); } catch {}
+}
+
+// Sends the current state. Runs every 150 ms so the Arduino's 500 ms watchdog stays happy.
+// Never queues: if the link stalls, old drive commands can't pile up and arrive late.
+async function tick() {
+  if (mode === "camera" && current !== "S" && performance.now() - lastFrame > 600) drive("S", "camera");  // webcam froze
+  if (!writer || busy) return;
+  busy = true;
+  const w = writer, cmd = current, withSpeed = speedDirty;
+  speedDirty = false;
+  let timer;
+  try {
+    const stall = new Promise((_, no) => { timer = setTimeout(() => no(new Error("no response")), 1500); });
+    await Promise.race([w.write(enc.encode(encode(cmd, withSpeed))), stall]);
+  } catch (e) {
+    if (w === writer) drop("Link lost. The car stops by itself. Click Connect to try again.");
+  } finally { clearTimeout(timer); }
+  if (w === writer) { busy = false; if (cmd !== current) tick(); }
+}
+setInterval(tick, 150);
+
+// What gets sent for each command depends on the sketch on the Arduino.
+const LETTERS = { phone: "FBLRS", claude: "FBLRS", lower: "fblrs" };
+const store = { get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let custom = store.get("letters", "FBLRS");
+$("proto").value = store.get("proto", "phone");
+["Forward", "Back", "Left", "Right", "Stop"].forEach((name, i) => {
+  const box = document.createElement("label"), inp = document.createElement("input");
+  inp.maxLength = 1; inp.value = custom[i];
+  inp.oninput = () => { if (!inp.value.trim()) return; release();
+    custom = custom.slice(0, i) + inp.value + custom.slice(i + 1); store.set("letters", custom); };
+  box.append(name, inp); $("custom").append(box);
+});
+$("custom").hidden = $("proto").value !== "custom";
+$("proto").onchange = () => { release(); store.set("proto", $("proto").value); speedDirty = true;
+  $("custom").hidden = $("proto").value !== "custom"; $("proto").blur(); };
+
+function encode(cmd, withSpeed) {
+  const kind = $("proto").value, v = +$("speed").value;
+  const letter = (LETTERS[kind] || custom)["FBLRS".indexOf(cmd)];
+  // Phone-app sketches read one character at a time: 0-9 = speed, q = full.
+  // "V200" would make them read 2, 0, 0 and end up at zero.
+  const speed = !withSpeed ? "" : kind === "claude" ? `V${v}\n`
+    : kind === "phone" ? (v >= 250 ? "q" : String(Math.floor(v / 25.6))) : "";
+  return speed + letter;
+}
+
+const NAMES = { F: "Forward", B: "Backward", L: "Left", R: "Right", S: "Stop" };
+// Only the active mode can drive
+function drive(cmd, from) {
+  if (from !== mode) return;
+  const next = stopped ? "S" : cmd;
+  if (next === current) return;
+  current = next;
+  $("cmd").textContent = NAMES[current];
+  document.querySelectorAll("[data-cmd]").forEach((b) => b.classList.toggle("held", current !== "S" && b.dataset.cmd === current));
+  tick();
+}
+const keys = [];
+function release() { keys.length = 0; drive("S", mode); }
+function estop() { stopped = true; $("resume").hidden = false; release(); }
+function setSpeed(v) { $("speed").value = v; $("speedVal").textContent = $("speed").value; speedDirty = true; }
+
+function setMode(m) {
+  if (m === mode) return;
+  release();                                        // always stop before switching
+  stopCamera(); stopVoice();
+  mode = m;
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
+  for (const id of ["remote", "camera", "voice"]) $(id).hidden = id !== m;
+  if (m === "camera") startCamera();
+  if (m === "voice") startVoice();
+}
+document.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+
+// ---------------------------------------------------------------- camera
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task";
+const GESTURES = { open_palm: "F", fist: "S", thumbs_up: "B", point_left: "L", point_right: "R" };  // anything else = stop
+let hands = null, camStream = null, camRun = 0;
+const video = document.createElement("video");
+video.muted = true; video.playsInline = true;
+
+function classify(p) {                              // same rules as controllers/camera.py
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const palm = d(p[0], p[9]) || 1e-6;
+  const up = [[8, 6], [12, 10], [16, 14], [20, 18]].map(([t, j]) => d(p[t], p[0]) > d(p[j], p[0]) * 1.15);
+  const n = up.filter(Boolean).length;
+  const thumbOut = d(p[4], { x: (p[5].x + p[17].x) / 2, y: (p[5].y + p[17].y) / 2 }) / palm > 0.9;
+  if (n === 4) return "open_palm";
+  if (n === 0) {
+    if (thumbOut && p[4].y < p[5].y - 0.3 * palm) return "thumbs_up";
+    return !thumbOut || p[4].y > p[5].y ? "fist" : "unknown";
+  }
+  if (n === 1 && up[0]) {
+    const dx = p[8].x - p[5].x, dy = p[8].y - p[5].y;
+    if (Math.abs(dx) > Math.abs(dy) * 1.2) return dx < 0 ? "point_left" : "point_right";
+  }
+  return "unknown";
+}
+
+async function startCamera() {
+  const run = ++camRun, say = (t) => { if (run === camRun) $("camStatus").textContent = t; };
+  let step = "Camera blocked or in use. Allow it in the address bar.";
+  try {
+    say("Asking for the camera...");
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    if (run !== camRun) { stream.getTracks().forEach((t) => t.stop()); return; }
+    camStream = stream; video.srcObject = stream; await video.play();
+    step = "Couldn't load hand tracking. Check the internet connection.";
+    if (!hands) {
+      say("Loading hand tracking (first time takes a bit)...");
+      const v = await import(MP + "/vision_bundle.mjs");
+      const files = await v.FilesetResolver.forVisionTasks(MP + "/wasm");
+      hands = await v.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: HAND_MODEL },
+        runningMode: "VIDEO", numHands: 1, minHandDetectionConfidence: 0.6 });
+    }
+  } catch (e) { say(step + " (" + e.message + ")"); return; }
+  const cv = $("view"), g = cv.getContext("2d");
+  let seen = "", count = 0, missing = 0, lastTime = -1;
+  (function frame() {
+    if (run !== camRun) return;
+    requestAnimationFrame(frame);
+    if (video.currentTime === lastTime) return;     // no new picture yet
+    lastTime = video.currentTime; lastFrame = performance.now();
+    const w = cv.width = video.videoWidth, h = cv.height = video.videoHeight;
+    g.save(); g.scale(-1, 1); g.drawImage(video, -w, 0, w, h); g.restore();   // mirror view
+    const found = hands.detectForVideo(video, lastFrame).landmarks[0];
+    if (!found) {
+      seen = ""; count = 0;
+      if (++missing >= 3) { drive("S", "camera"); say("No hand"); }
+      return;
+    }
+    missing = 0;
+    const pts = found.map((q) => ({ x: (1 - q.x) * w, y: q.y * h }));
+    g.fillStyle = "#4fc3f7";
+    for (const q of pts) { g.beginPath(); g.arc(q.x, q.y, 5, 0, 7); g.fill(); }
+    const now = classify(pts);
+    count = now === seen ? count + 1 : 1; seen = now;
+    if (count >= 5) { drive(GESTURES[now] || "S", "camera"); say("Gesture: " + now.replace("_", " ")); }
+  })();
+}
+function stopCamera() {
+  camRun++;
+  if (camStream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = null; $("camStatus").textContent = "Off";
+}
+
+// ---------------------------------------------------------------- voice (browser speech recognition, needs internet)
+const WORDS = { forward: "F", backward: "B", backwards: "B", back: "B", left: "L", right: "R", stop: "S", faster: "+", slower: "-" };
+let rec = null, mic = null, voiceRun = 0, muted = false;
+
+async function startVoice() {
+  const run = ++voiceRun, say = (t) => { if (run === voiceRun) $("voiceStatus").textContent = t; };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return say("Voice isn't supported here. Use Chrome or Edge.");
+  if (muted) return say("Muted");
+  try {
+    const m = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (run !== voiceRun) { m.getTracks().forEach((t) => t.stop()); return; }
+    mic = m;
+  } catch (e) { return say("Microphone blocked. Allow it in the address bar."); }
+  const track = mic.getAudioTracks()[0];
+  const r = rec = new SR();
+  r.lang = "en-US"; r.continuous = true; r.interimResults = true;
+  let done = {}, fatal = false;
+  r.onstart = () => { done = {}; say("Listening"); };
+  r.onresult = (e) => {
+    if (run !== voiceRun) return;
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript.toLowerCase();
+      const cmds = (text.match(/[a-z]+/g) || []).filter((x) => WORDS[x]);
+      $("heard").textContent = text;
+      // Act on words as they appear, once each, without waiting for the sentence to end
+      const old = done[i] || [];
+      const fresh = cmds.slice(old.length);
+      if (!fresh.length && cmds.length && cmds.at(-1) !== old.at(-1)) fresh.push(cmds.at(-1));
+      if (cmds.length >= old.length) done[i] = cmds;
+      for (const x of fresh) {
+        const c = WORDS[x];
+        if (c === "+" || c === "-") setSpeed(+$("speed").value + (c === "+" ? 30 : -30));
+        else drive(c, "voice");
+      }
+    }
+  };
+  r.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    fatal = e.error === "not-allowed" || e.error === "service-not-allowed";
+    drive("S", "voice"); say("Voice error: " + e.error);
+  };
+  // The browser ends the session after silence, so start it again.
+  // Passing the open mic track avoids a new permission prompt in browsers that support it.
+  const go = () => { if (run !== voiceRun) return; try { r.start(track); } catch { try { r.start(); } catch {} } };
+  r.onend = () => { if (run === voiceRun && !fatal) setTimeout(go, 300); };
+  go();
+}
+function stopVoice() {
+  voiceRun++;
+  if (rec) { try { rec.abort(); } catch {} }
+  if (mic) mic.getTracks().forEach((t) => t.stop());
+  rec = mic = null; $("voiceStatus").textContent = "Off";
+}
+$("mute").onclick = () => {
+  muted = !muted; $("mute").textContent = muted ? "Unmute" : "Mute";
+  release(); stopVoice(); startVoice();             // muted means you can't say stop, so stop now
+};
+
+$("connect").onclick = connect;
+$("disconnect").onclick = async () => {
+  release();
+  await new Promise((r) => setTimeout(r, 200));     // let the Stop go out first
+  drop("Disconnected.");
+};
+$("estop").onclick = estop;
+$("resume").onclick = () => { stopped = false; $("resume").hidden = true; };
+$("speed").oninput = () => setSpeed($("speed").value);
+
+document.querySelectorAll("[data-cmd]").forEach((b) => {
+  b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); drive(b.dataset.cmd, "remote"); };
+  b.onpointerup = b.onpointercancel = release;
+  b.oncontextmenu = (e) => e.preventDefault();
+});
+
+// e.code is the physical key, so WASD also works with the Arabic layout on
+const KEYS = { KeyW: "F", ArrowUp: "F", KeyS: "B", ArrowDown: "B", KeyA: "L", ArrowLeft: "L", KeyD: "R", ArrowRight: "R" };
+addEventListener("keydown", (e) => {
+  if (e.target.maxLength === 1 && e.code !== "Space") return;   // typing a custom letter
+  if (e.code === "Space") { e.preventDefault(); estop(); return; }
+  if (mode !== "remote" || !KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (!keys.includes(e.code)) { keys.push(e.code); drive(KEYS[e.code], "remote"); }
+});
+addEventListener("keyup", (e) => {
+  if (e.code === "Space") e.preventDefault();       // don't also click a focused button
+  const i = keys.indexOf(e.code);
+  if (i < 0) return;
+  keys.splice(i, 1);
+  drive(keys.length ? KEYS[keys[keys.length - 1]] : "S", "remote");
+});
+addEventListener("blur", () => mode === "remote" && release());
+document.addEventListener("visibilitychange", () => document.hidden && release());
+if ("serial" in navigator) navigator.serial.addEventListener("disconnect", (e) => {
+  if (e.target === port) drop("Link lost. The car stops by itself. Click Connect to try again.");
+});
+</script>
+</body>
+</html>

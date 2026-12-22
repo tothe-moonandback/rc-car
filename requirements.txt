@@ -1,0 +1,13 @@
+# Python 3.11 (3.10-3.12 should also work)
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+pyserial==3.5
+
+# Camera mode. mediapipe pulls in OpenCV itself, so don't also install
+# opencv-python: two OpenCV packages fight over the same cv2 module.
+mediapipe==1.5.0
+opencv-contrib-python==4.10.0.84   # newest build with a wheel for macOS 11+ on Apple Silicon
+
+# Voice mode. 0.3.45 has no macOS wheel, 0.3.44 does.
+vosk==0.3.44
+sounddevice==0.5.6
