@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!-- Puts the car code on an Arduino Uno from Chrome or Edge, no Arduino IDE needed.
+     Speaks the Uno bootloader's own protocol (STK500v1) over USB with Web Serial.
+     FIRMWARE is arduino/car_controller/car_controller.ino, compiled. If the sketch changes, rebuild it. -->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رفع كود العربية</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e1013; color: #e6e8eb; font: 18px/1.7 "Segoe UI", -apple-system, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 20px; }
+  h1 { font-size: 26px; margin: 0 0 12px; }
+  button { width: 100%; font: inherit; font-size: 21px; font-weight: 700; border: 0; border-radius: 12px; padding: 18px; background: #4fc3f7; color: #04131b; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  progress { width: 100%; height: 14px; margin-top: 18px; accent-color: #4fc3f7; }
+  #msg { min-height: 60px; font-weight: 600; }
+  #msg.ok { color: #34d399; } #msg.bad { color: #ff7d92; }
+  a { color: #4fc3f7; } small { color: #a3abb8; } bdi { unicode-bidi: isolate; }
+</style>
+</head>
+<body>
+<main>
+  <h1>رفع كود العربية</h1>
+  <ol>
+    <li>افصل البطارية.</li>
+    <li>وصل الأردوينو باللابتوب بكابل الـ USB.</li>
+    <li>دوس الزرار واختار الأردوينو من القايمة.</li>
+  </ol>
+  <button id="go">ارفع الكود</button>
+  <progress id="bar" max="100" value="0"></progress>
+  <p id="msg" role="status"></p>
+  <small>ده هيمسح الكود اللي على الأردوينو دلوقتي ويحط كود العربية مكانه.</small>
+</main>
+<script>
+const FIRMWARE = Uint8Array.from(atob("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"), (c) => c.charCodeAt(0));
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const say = (text, cls = "") => { $("msg").textContent = text; $("msg").className = cls; };
+const PAGE = 128, OK = [0x14, 0x10], EOP = 0x20;
+
+class Link {
+  constructor(port) { this.port = port; }
+  async open(baudRate) {
+    await this.port.open({ baudRate });
+    this.buf = []; this.wake = () => {};
+    this.writer = this.port.writable.getWriter(); this.reader = this.port.readable.getReader();
+    this.pump = (async () => { try { for (;;) { const { value, done } = await this.reader.read(); if (done) return; this.buf.push(...value); this.wake(); } } catch {} })();
+  }
+  async close() {
+    try { await this.reader.cancel(); } catch {}
+    await this.pump;
+    try { this.reader.releaseLock(); this.writer.releaseLock(); await this.port.close(); } catch {}
+  }
+  async read(n, ms) {
+    const end = performance.now() + ms;
+    while (this.buf.length < n) {
+      const left = end - performance.now();
+      if (left <= 0) throw new Error("timeout");
+      await Promise.race([new Promise((r) => { this.wake = r; }), wait(left)]);
+    }
+    return this.buf.splice(0, n);
+  }
+  async reset() {                                    // DTR pulse restarts the Uno into its bootloader
+    await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); await wait(250);
+    await this.port.setSignals({ dataTerminalReady: true, requestToSend: true }); await wait(80);
+    this.buf = [];
+  }
+  // Sends one bootloader command and returns the n data bytes of its answer
+  async cmd(bytes, n = 0, ms = 1500) {
+    await this.writer.write(Uint8Array.from([...bytes, EOP]));
+    const a = await this.read(n + 2, ms);
+    if (a[0] !== OK[0] || a[n + 1] !== OK[1]) throw new Error("bad answer");
+    return a.slice(1, n + 1);
+  }
+  async sync() {
+    for (let i = 0; i < 8; i++) {
+      this.buf = [];
+      try { await this.cmd([0x30], 0, 200); await wait(30); this.buf = []; await this.cmd([0x30], 0, 200); return true; } catch {}
+    }
+    return false;
+  }
+}
+
+async function findBootloader(link) {
+  for (const baud of [115200, 57600]) {              // Uno, then older clones
+    for (let i = 0; i < 2; i++) {
+      await link.open(baud);
+      await link.reset();
+      if (await link.sync()) return;
+      await link.close();
+    }
+  }
+  throw new Error("no-bootloader");
+}
+
+const at = (i) => [0x55, (i >> 1) & 255, i >> 9];    // addresses are in 16-bit words
+async function flash(link) {
+  const id = await link.cmd([0x75], 3);
+  if (id[0] !== 0x1e || id[1] !== 0x95 || ![0x0f, 0x14, 0x16].includes(id[2])) throw new Error("wrong-chip");
+  await link.cmd([0x50]);
+  for (let i = 0; i < FIRMWARE.length; i += PAGE) {
+    const page = new Uint8Array(PAGE).fill(255); page.set(FIRMWARE.subarray(i, i + PAGE));
+    await link.cmd(at(i)); await link.cmd([0x64, 0, PAGE, 0x46, ...page]);
+    $("bar").value = 60 * i / FIRMWARE.length;
+  }
+  say("بتأكد إن الكود اتكتب صح...");
+  for (let i = 0; i < FIRMWARE.length; i += PAGE) {
+    await link.cmd(at(i)); const back = await link.cmd([0x74, 0, PAGE, 0x46], PAGE);
+    if (FIRMWARE.subarray(i, i + PAGE).some((b, k) => b !== back[k])) throw new Error("verify");
+    $("bar").value = 60 + 35 * i / FIRMWARE.length;
+  }
+  await link.cmd([0x51]);
+}
+
+async function carAnswers(link) {                    // the sketch says "RC car ready" when it starts
+  await link.close(); await link.open(9600); await link.reset();
+  const end = performance.now() + 5000;
+  while (performance.now() < end) {
+    if (String.fromCharCode(...link.buf).includes("RC car ready")) return true;
+    await wait(100);
+  }
+  return false;
+}
+
+const ERRORS = {
+  "no-bootloader": "الأردوينو مش بيرد. اقفل Arduino IDE لو مفتوح، شيل الكابل ووصله، ودوس تاني.",
+  "wrong-chip": "دي مش Arduino Uno، فمكتبتش عليها حاجة.",
+  "verify": "الكود اتكتب غلط. دوس الزرار تاني.",
+};
+
+$("go").onclick = async () => {
+  if (!("serial" in navigator)) return say("افتح الصفحة دي من Chrome أو Edge على لابتوب.", "bad");
+  let port;
+  try {                                              // USB boards only, so the HC-05 isn't in the list
+    port = await navigator.serial.requestPort({ filters: [0x2341, 0x2a03, 0x1a86, 0x0403, 0x10c4].map((usbVendorId) => ({ usbVendorId })) });
+  } catch { return say("مخترتش حاجة. لو القايمة كانت فاضية، جرب كابل USB تاني، أو الأردوينو محتاج درايفر CH340.", "bad"); }
+  $("go").disabled = true; $("bar").value = 0;
+  const link = new Link(port);
+  try {
+    say("بوصل بالأردوينو...");
+    await findBootloader(link);
+    say("برفع الكود، متشيلش الكابل...");
+    await flash(link);
+    const alive = await carAnswers(link);
+    $("bar").value = 100;
+    say(alive ? "تمام! الكود اترفع وشغال. شيل الـ USB، وصل البطارية، وارجع لصفحة العربية."
+              : "الكود اترفع واتأكدت منه. شيل الـ USB، وصل البطارية، وارجع لصفحة العربية.", "ok");
+    const a = document.createElement("a"); a.href = "rc_car.html"; a.textContent = "افتح صفحة العربية"; $("msg").append(document.createElement("br"), a);
+  } catch (e) {
+    say(ERRORS[e.message] || (e.name === "InvalidStateError" || e.name === "NetworkError"
+      ? "البورت مفتوح في برنامج تاني. اقفل Arduino IDE وصفحة العربية ودوس تاني."
+      : "الاتصال قطع. شيل الكابل ووصله ودوس تاني. (" + e.message + ")"), "bad");
+  }
+  await link.close();
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>

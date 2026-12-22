@@ -36,6 +36,8 @@ rc-car/
 
 ## 2. Upload the sketch
 
+The easy way, for an Uno: open `browser/upload.html` in Chrome or Edge, connect the Uno by USB and click the button. It writes a ready-compiled copy of `car_controller.ino`, so after changing the sketch use Arduino IDE instead:
+
 1. Open `arduino/car_controller/car_controller.ino` in Arduino IDE.
 2. Board: Arduino Uno. Pick the USB port and upload. The HC-05 sits on D2/D3, not D0/D1, so you can leave it plugged in while uploading.
 3. Optional quick test: open Serial Monitor at 9600 and type `F`. The wheels spin for half a second, then stop. That's the safety watchdog, not a bug: the car needs a command at least every 500 ms or it stops.
